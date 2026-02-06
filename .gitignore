@@ -1,0 +1,23 @@
+# env / secrets
+
+
+!/docker/env/*.env.example
+
+# node
+node_modules/
+.next/
+dist/
+build/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/

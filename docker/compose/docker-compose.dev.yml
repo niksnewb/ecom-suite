@@ -1,0 +1,141 @@
+# docker/compose/docker-compose.dev.yml
+name: ecom-suite-dev
+
+services:
+  api:
+    image: ghcr.io/saleor/saleor:3.22.32
+    ports:
+      - "${SALEOR_PORT:-8000}:8000"
+    env_file:
+      - ./.env
+    environment:
+      DASHBOARD_URL: "http://localhost:${DASHBOARD_PORT:-9000}/"
+      PUBLIC_URL: "http://localhost:${SALEOR_PORT:-8000}/"
+
+      DATABASE_URL: "postgresql://${SALEOR_DB_USER}:${SALEOR_DB_PASSWORD}@db:5432/${SALEOR_DB_NAME}"
+      REDIS_URL: "redis://redis:6379/${SALEOR_REDIS_DB:-0}"
+      CELERY_BROKER_URL: "redis://redis:6379/${SALEOR_CELERY_REDIS_DB:-1}"
+
+      EMAIL_HOST: "${EMAIL_HOST:-mailpit}"
+      EMAIL_PORT: "${EMAIL_PORT:-1025}"
+      EMAIL_USE_TLS: "${EMAIL_USE_TLS:-false}"
+      EMAIL_USE_SSL: "${EMAIL_USE_SSL:-false}"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    volumes:
+      - saleor_media:/app/media
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/saleor/saleor:3.22.32
+    command: celery --app saleor.celeryconf:app worker -E --loglevel=info
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: "postgresql://${SALEOR_DB_USER}:${SALEOR_DB_PASSWORD}@db:5432/${SALEOR_DB_NAME}"
+      REDIS_URL: "redis://redis:6379/${SALEOR_REDIS_DB:-0}"
+      CELERY_BROKER_URL: "redis://redis:6379/${SALEOR_CELERY_REDIS_DB:-1}"
+
+      EMAIL_HOST: "${EMAIL_HOST:-mailpit}"
+      EMAIL_PORT: "${EMAIL_PORT:-1025}"
+      EMAIL_USE_TLS: "${EMAIL_USE_TLS:-false}"
+      EMAIL_USE_SSL: "${EMAIL_USE_SSL:-false}"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - saleor_media:/app/media
+    restart: unless-stopped
+
+  scheduler:
+    image: ghcr.io/saleor/saleor:3.22.32
+    command: celery --app saleor.celeryconf:app beat --scheduler saleor.schedulers.schedulers.DatabaseScheduler --loglevel=info
+    env_file:
+      - ./.env
+    environment:
+      DATABASE_URL: "postgresql://${SALEOR_DB_USER}:${SALEOR_DB_PASSWORD}@db:5432/${SALEOR_DB_NAME}"
+      REDIS_URL: "redis://redis:6379/${SALEOR_REDIS_DB:-0}"
+      CELERY_BROKER_URL: "redis://redis:6379/${SALEOR_CELERY_REDIS_DB:-1}"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  dashboard:
+    image: ghcr.io/saleor/saleor-dashboard:3.22.26
+    ports:
+      - "${DASHBOARD_PORT:-9000}:80"
+    environment:
+      API_URL: "http://localhost:${SALEOR_PORT:-8000}/graphql/"
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.1-bookworm
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    env_file:
+      - ./.env
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: "${POSTGRES_DB}"
+
+      SALEOR_DB_NAME: "${SALEOR_DB_NAME}"
+      SALEOR_DB_USER: "${SALEOR_DB_USER}"
+      SALEOR_DB_PASSWORD: "${SALEOR_DB_PASSWORD}"
+      CORE_DB_NAME: "${CORE_DB_NAME}"
+      CORE_DB_USER: "${CORE_DB_USER}"
+      CORE_DB_PASSWORD: "${CORE_DB_PASSWORD}"
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4.3
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.28.4
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    ports:
+      - "${JAEGER_UI_PORT:-16686}:16686"
+      - "6831:6831/udp"
+      - "14268:14268"
+    restart: unless-stopped
+    profiles: ["optional"]
+
+volumes:
+  pg_data:
+  redis_data:
+  saleor_media:
